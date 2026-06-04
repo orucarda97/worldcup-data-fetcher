@@ -1,0 +1,27 @@
+name: Fetch World Cup Ratings
+
+on:
+  schedule:
+    - cron: '0 */3 * * *'  # her 3 saatte bir çalışır
+  workflow_dispatch:         # elle de çalıştırabilirsin
+
+jobs:
+  fetch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v3
+
+      - name: Python kur
+        uses: actions/setup-python@v4
+        with:
+          python-version: '3.11'
+
+      - name: Bağımlılıkları yükle
+        run: pip install requests
+
+      - name: Veri çek
+        env:
+          API_FOOTBALL_KEY: ${{ secrets.API_FOOTBALL_KEY }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_KEY: ${{ secrets.SUPABASE_KEY }}
+        run: python fetch_ratings.py
