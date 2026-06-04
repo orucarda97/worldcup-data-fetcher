@@ -16,13 +16,12 @@ headers_api = {
 
 headers_sb = {
     'apikey': SUPABASE_KEY,
-    'Authorization': f'Bearer {SUPABASE_KEY}',
+    'Authorization': 'Bearer ' + SUPABASE_KEY,
     'Content-Type': 'application/json',
     'Prefer': 'resolution=merge-duplicates',
 }
 
 def get_league_id():
-    """World Cup 2026 league ID'sini bul"""
     url = 'https://v3.football.api-sports.io/leagues'
     params = {'season': SEASON, 'type': 'Cup'}
     r = requests.get(url, headers=headers_api, params=params)
@@ -30,13 +29,13 @@ def get_league_id():
     for league in data.get('response', []):
         name = league['league']['name'].lower()
         if 'world cup' in name or 'fifa world' in name:
-            print(f"Bulundu: {league['league']['name']} ID={league['league']['id']}")
-            return league['league']['id']
-    print("World Cup bulunamadı, varsayılan ID=1 kullanılıyor")
+            lid = league['league']['id']
+            print('Bulundu: ' + league['league']['name'] + ' ID=' + str(lid))
+            return lid
+    print('World Cup bulunamadi, varsayilan ID=1')
     return 1
 
 def get_all_teams(league_id):
-    """Turnuvadaki tüm takımları getir"""
     url = 'https://v3.football.api-sports.io/teams'
     params = {'league': league_id, 'season': SEASON}
     r = requests.get(url, headers=headers_api, params=params)
@@ -47,11 +46,10 @@ def get_all_teams(league_id):
             'id': t['team']['id'],
             'name': t['team']['name'],
         })
-    print(f"{len(teams)} takım bulundu")
+    print(str(len(teams)) + ' takim bulundu')
     return teams
 
 def get_squad(team_id, team_name, league_id):
-    """Takımın kadrosunu getir"""
     url = 'https://v3.football.api-sports.io/players/squads'
     params = {'team': team_id}
     r = requests.get(url, headers=headers_api, params=params)
@@ -72,15 +70,11 @@ def get_squad(team_id, team_name, league_id):
 
 def get_finished_fixtures(league_id):
     url = 'https://v3.football.api-sports.io/fixtures'
-    params = {
-        'league': league_id,
-        'season': SEASON,
-        'status': 'FT',
-    }
+    params = {'league': league_id, 'season': SEASON, 'status': 'FT'}
     r = requests.get(url, headers=headers_api, params=params)
     data = r.json()
     fixtures = [f['fixture']['id'] for f in data.get('response', [])]
-    print(f"{len(fixtures)} biten maç bulundu")
+    print(str(len(fixtures)) + ' biten mac bulundu')
     return fixtures
 
 def get_player_ratings(fixture_id):
@@ -106,19 +100,18 @@ def get_player_ratings(fixture_id):
 def upsert_players(players_list):
     if not players_list:
         return
-    url = f'{SUPABASE_URL}/rest/v1/players'
-    # 50'şer batch halinde ekle
+    url = SUPABASE_URL + '/rest/v1/players'
     for i in range(0, len(players_list), 50):
         batch = players_list[i:i+50]
         requests.post(url, headers=headers_sb, json=batch)
-    print(f"{len(players_list)} oyuncu eklendi/güncellendi")
+    print(str(len(players_list)) + ' oyuncu eklendi')
 
 def upsert_rating(player_id, fixture_id, rating, minutes):
-    check_url = f'{SUPABASE_URL}/rest/v1/match_ratings?playerid=eq.{player_id}&fixtureid=eq.{fixture_id}'
+    check_url = SUPABASE_URL + '/rest/v1/match_ratings?playerid=eq.' + str(player_id) + '&fixtureid=eq.' + str(fixture_id)
     check = requests.get(check_url, headers=headers_sb)
     if check.json():
         return
-    url = f'{SUPABASE_URL}/rest/v1/match_ratings'
+    url = SUPABASE_URL + '/rest/v1/match_ratings'
     data = {
         'playerid': player_id,
         'fixtureid': fixture_id,
@@ -128,38 +121,39 @@ def upsert_rating(player_id, fixture_id, rating, minutes):
     requests.post(url, headers=headers_sb, json=data)
 
 def main():
-    print('=== World Cup 2026 Veri Çekme Başladı ===')
+    print('=== World Cup 2026 Veri Cekme Basladi ===')
 
-    # 1. League ID bul
     league_id = get_league_id()
-    print(f'League ID: {league_id}')
+    print('League ID: ' + str(league_id))
 
-    # 2. Tüm takımları çek
     teams = get_all_teams(league_id)
 
     if teams:
-        # 3. Her takımın kadrosunu çek ve kaydet
         all_players = []
         for team in teams:
-            print(f"Kadro çekiliyor: {team['name']}")
+            print('Kadro cekiliyor: ' + team['name'])
             squad = get_squad(team['id'], team['name'], league_id)
             all_players.extend(squad)
-            time.sleep(0.5)  # rate limit için bekle
-
-        # Toplu kaydet
+            time.sleep(0.5)
         upsert_players(all_players)
     else:
-        print("Takım bulunamadı - turnuva henüz API'de olmayabilir")
+        print('Takim bulunamadi - turnuva henuz API de olmayabilir')
 
-    # 4. Biten maçları çek
     fixture_ids = get_finished_fixtures(league_id)
 
     for fixture_id in fixture_ids:
-        print(f'Maç işleniyor: {fixture_id}')
+        print('Mac isleniyor: ' + str(fixture_id))
         players = get_player_ratings(fixture_id)
         for p in players:
             upsert_rating(
                 player_id=p['player_id'],
                 fixture_id=fixture_id,
                 rating=p['rating'],
-                minutes=p['minute
+                minutes=p['minutes'],
+            )
+        time.sleep(1)
+
+    print('=== Tamamlandi ===')
+
+if __name__ == '__main__':
+    main()
