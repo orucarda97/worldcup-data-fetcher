@@ -4,7 +4,10 @@ import os
 token = os.environ.get('FOOTBALL_DATA_TOKEN', '')
 headers = {'X-Auth-Token': token}
 
-# World Cup takımları
-r = requests.get('https://api.football-data.org/v4/competitions/WC/teams', headers=headers)
-print('Status:', r.status_code)
-print('Sonuc:', r.text[:500])
+# Fransa takımının kadrosunu çek
+r = requests.get('https://api.football-data.org/v4/teams/773', headers=headers)
+data = r.json()
+squad = data.get('squad', [])
+print('Oyuncu sayisi:', len(squad))
+for p in squad[:5]:
+    print(p['name'], '-', p.get('currentTeam', {}) if p.get('currentTeam') else 'YOK')
