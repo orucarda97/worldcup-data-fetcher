@@ -1,7 +1,7 @@
 import requests
 import os
 
-API_FOOTBALL_KEY = os.environ['API_FOOTBALL_KEY']
+API_FOOTBALL_KEY = os.environ['WORLDCUP_SECRET']
 
 headers_api = {
     'x-rapidapi-host': 'v3.football.api-sports.io',
