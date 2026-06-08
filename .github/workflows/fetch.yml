@@ -21,7 +21,7 @@ jobs:
 
       - name: Veri çek
         env:
-          API_FOOTBALL_KEY: ${{ secrets.WORLDCUP_SECRET }}
+          WORLDCUP_SECRET: ${{ secrets.WORLDCUP_SECRET }}
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_KEY: ${{ secrets.SUPABASE_KEY }}
         run: python test_api.py
