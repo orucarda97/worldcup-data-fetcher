@@ -3,8 +3,10 @@ import os
 import time
 
 FOOTBALL_DATA_TOKEN = os.environ.get('FOOTBALL_DATA_TOKEN', '')
-SUPABASE_URL = os.environ.get('SUPABASE_URL', '')
+SUPABASE_URL = os.environ.get('SUPABASE_URL', '').rstrip('/')
 SUPABASE_KEY = os.environ.get('SUPABASE_KEY', '')
+
+print('SUPABASE_URL uzunlugu: ' + str(len(SUPABASE_URL)))
 
 headers_fd = {'X-Auth-Token': FOOTBALL_DATA_TOKEN}
 headers_sb = {
@@ -23,6 +25,10 @@ def get_all_teams():
 
 def get_squad(team_id, team_name):
     r = requests.get('https://api.football-data.org/v4/teams/' + str(team_id), headers=headers_fd)
+    if r.status_code == 429:
+        print('Rate limit! 60 saniye bekleniyor...')
+        time.sleep(60)
+        r = requests.get('https://api.football-data.org/v4/teams/' + str(team_id), headers=headers_fd)
     data = r.json()
     squad = data.get('squad', [])
     players = []
@@ -39,8 +45,23 @@ def get_squad(team_id, team_name):
         })
     return players
 
+def clear_old_data():
+    if not SUPABASE_URL:
+        print('SUPABASE_URL bos, temizleme atlaniyor')
+        return
+    r1 = requests.delete(
+        SUPABASE_URL + '/rest/v1/match_ratings?id=gte.0',
+        headers=headers_sb
+    )
+    print('match_ratings temizlendi: ' + str(r1.status_code))
+    r2 = requests.delete(
+        SUPABASE_URL + '/rest/v1/players?id=gte.0',
+        headers=headers_sb
+    )
+    print('players temizlendi: ' + str(r2.status_code))
+
 def upsert_players(players_list):
-    if not players_list:
+    if not players_list or not SUPABASE_URL:
         return
     url = SUPABASE_URL + '/rest/v1/players'
     for i in range(0, len(players_list), 50):
@@ -62,37 +83,24 @@ def get_finished_matches():
 def main():
     print('=== Veri Yukleme Basladi ===')
 
-    # 1. Tüm takımları al
     teams = get_all_teams()
 
-    # 2. Her takımın kadrosunu çek
     all_players = []
-    for team in teams:
-        print('Kadro: ' + team['name'])
+    for i, team in enumerate(teams):
+        print('Kadro (' + str(i+1) + '/' + str(len(teams)) + '): ' + team['name'])
         squad = get_squad(team['id'], team['name'])
         print(team['name'] + ': ' + str(len(squad)) + ' oyuncu')
         all_players.extend(squad)
-        time.sleep(0.5)  # rate limit
+        time.sleep(1)
 
     print('Toplam: ' + str(len(all_players)) + ' oyuncu')
 
-    # 3. Supabase'e kaydet
-    # Önce temizle
-    requests.delete(
-        SUPABASE_URL + '/rest/v1/match_ratings?id=gte.0',
-        headers=headers_sb
-    )
-    requests.delete(
-        SUPABASE_URL + '/rest/v1/players?id=gte.0',
-        headers=headers_sb
-    )
-    print('Eski veri temizlendi')
-
+    clear_old_data()
     upsert_players(all_players)
 
-    # 4. Biten maçları işle
     matches = get_finished_matches()
-    print('Biten mac yok - turnuva baslamadi') if not matches else None
+    if not matches:
+        print('Biten mac yok - turnuva baslamadi')
 
     print('=== Tamamlandi ===')
 
