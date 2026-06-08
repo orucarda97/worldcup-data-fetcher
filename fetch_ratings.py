@@ -6,8 +6,6 @@ FOOTBALL_DATA_TOKEN = os.environ.get('FOOTBALL_DATA_TOKEN', '')
 SUPABASE_URL = os.environ.get('SUPABASE_URL', '').rstrip('/')
 SUPABASE_KEY = os.environ.get('SUPABASE_KEY', '')
 
-print('SUPABASE_URL uzunlugu: ' + str(len(SUPABASE_URL)))
-
 headers_fd = {'X-Auth-Token': FOOTBALL_DATA_TOKEN}
 headers_sb = {
     'apikey': SUPABASE_KEY,
@@ -16,93 +14,74 @@ headers_sb = {
     'Prefer': 'resolution=merge-duplicates',
 }
 
-def get_all_teams():
-    r = requests.get('https://api.football-data.org/v4/competitions/WC/teams', headers=headers_fd)
-    data = r.json()
-    teams = data.get('teams', [])
-    print(str(len(teams)) + ' takim bulundu')
+# Erişebildiğimiz ligler
+LEAGUES = ['PL', 'CL', 'FL1', 'BL1', 'SA', 'PD', 'PPL', 'DED', 'BSA', 'ELC']
+
+def get_wc_player_ids():
+    """Supabase'deki tüm Dünya Kupası oyuncularının ID'lerini al"""
+    url = SUPABASE_URL + '/rest/v1/players?select=id&limit=2000'
+    r = requests.get(url, headers=headers_sb)
+    ids = set([p['id'] for p in r.json()])
+    print('Dunya Kupasi oyuncu sayisi: ' + str(len(ids)))
+    return ids
+
+def get_league_teams(league_code):
+    """Ligin tüm takımlarını al"""
+    r = requests.get(
+        'https://api.football-data.org/v4/competitions/' + league_code + '/teams',
+        headers=headers_fd
+    )
+    if r.status_code != 200:
+        print(league_code + ' hatasi: ' + str(r.status_code))
+        return []
+    teams = r.json().get('teams', [])
+    print(league_code + ': ' + str(len(teams)) + ' takim')
     return teams
 
-def get_squad(team_id, team_name):
-    r = requests.get('https://api.football-data.org/v4/teams/' + str(team_id), headers=headers_fd)
-    if r.status_code == 429:
-        print('Rate limit! 60 saniye bekleniyor...')
-        time.sleep(60)
-        r = requests.get('https://api.football-data.org/v4/teams/' + str(team_id), headers=headers_fd)
-    data = r.json()
-    squad = data.get('squad', [])
-    players = []
-    for p in squad:
-        current_team = p.get('currentTeam', {}) or {}
-        players.append({
-            'id': p['id'],
-            'name': p['name'],
-            'clubid': current_team.get('id') or team_id,
-            'clubname': current_team.get('name') or team_name,
-            'leagueid': 2000,
-            'leaguename': 'FIFA World Cup 2026',
-            'country': team_name,
-        })
-    return players
-
-def clear_old_data():
-    if not SUPABASE_URL:
-        print('SUPABASE_URL bos, temizleme atlaniyor')
-        return
-    r1 = requests.delete(
-        SUPABASE_URL + '/rest/v1/match_ratings?id=gte.0',
-        headers=headers_sb
-    )
-    print('match_ratings temizlendi: ' + str(r1.status_code))
-    r2 = requests.delete(
-        SUPABASE_URL + '/rest/v1/players?id=gte.0',
-        headers=headers_sb
-    )
-    print('players temizlendi: ' + str(r2.status_code))
-
-def upsert_players(players_list):
-    if not players_list or not SUPABASE_URL:
-        return
-    url = SUPABASE_URL + '/rest/v1/players'
-    for i in range(0, len(players_list), 50):
-        batch = players_list[i:i+50]
-        r = requests.post(url, headers=headers_sb, json=batch)
-        print('Batch: ' + str(len(batch)) + ' oyuncu, status: ' + str(r.status_code))
-
-def get_finished_matches():
+def get_team_squad(team_id):
+    """Takımın kadrosunu al"""
     r = requests.get(
-        'https://api.football-data.org/v4/competitions/WC/matches',
-        headers=headers_fd,
-        params={'status': 'FINISHED'}
+        'https://api.football-data.org/v4/teams/' + str(team_id),
+        headers=headers_fd
     )
-    data = r.json()
-    matches = data.get('matches', [])
-    print(str(len(matches)) + ' biten mac bulundu')
-    return matches
+    if r.status_code == 429:
+        print('Rate limit! 70 saniye bekleniyor...')
+        time.sleep(70)
+        r = requests.get(
+            'https://api.football-data.org/v4/teams/' + str(team_id),
+            headers=headers_fd
+        )
+    if r.status_code != 200:
+        return []
+    return r.json().get('squad', [])
+
+def update_player_club(player_id, club_id, club_name, league_name):
+    """Oyuncunun kulüp bilgisini güncelle"""
+    url = SUPABASE_URL + '/rest/v1/players?id=eq.' + str(player_id)
+    patch_headers = dict(headers_sb)
+    patch_headers['Prefer'] = 'return=minimal'
+    requests.patch(url, headers=patch_headers, json={
+        'clubid': club_id,
+        'clubname': club_name,
+        'leaguename': league_name,
+    })
 
 def main():
-    print('=== Veri Yukleme Basladi ===')
+    print('=== Kulup Bilgisi Guncelleme Basladi ===')
 
-    teams = get_all_teams()
+    # 1. WC oyuncularının ID setini al
+    wc_player_ids = get_wc_player_ids()
+    if not wc_player_ids:
+        print('Oyuncu bulunamadi!')
+        return
 
-    all_players = []
-    for i, team in enumerate(teams):
-        print('Kadro (' + str(i+1) + '/' + str(len(teams)) + '): ' + team['name'])
-        squad = get_squad(team['id'], team['name'])
-        print(team['name'] + ': ' + str(len(squad)) + ' oyuncu')
-        all_players.extend(squad)
+    updated = 0
+
+    # 2. Her ligi tara
+    for league_code in LEAGUES:
+        print('\n--- ' + league_code + ' taraniyor ---')
+        teams = get_league_teams(league_code)
         time.sleep(1)
 
-    print('Toplam: ' + str(len(all_players)) + ' oyuncu')
-
-    clear_old_data()
-    upsert_players(all_players)
-
-    matches = get_finished_matches()
-    if not matches:
-        print('Biten mac yok - turnuva baslamadi')
-
-    print('=== Tamamlandi ===')
-
-if __name__ == '__main__':
-    main()
+        for team in teams:
+            team_id = team['id']
