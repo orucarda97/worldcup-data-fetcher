@@ -1,31 +1,14 @@
 import requests
-import os
 
-API_FOOTBALL_KEY = os.environ['WORLDCUP_SECRET']
+# football-data.org - ücretsiz tier
+headers = {'X-Auth-Token': 'YOUR_TOKEN'}
 
-headers_api = {
-    'x-rapidapi-host': 'v3.football.api-sports.io',
-    'x-rapidapi-key': API_FOOTBALL_KEY,
-}
+# Önce tokensiz dene
+r = requests.get('https://api.football-data.org/v4/competitions/WC/teams')
+print('Status:', r.status_code)
+print('Sonuc:', r.text[:500])
 
-# 2024 sezonu ile dene
-r = requests.get('https://v3.football.api-sports.io/teams', 
-                 headers=headers_api, 
-                 params={'national': 'true', 'league': 1, 'season': 2024})
-print('2024 sonuc:', r.json().get('results'))
-for team in r.json().get('response', [])[:5]:
-    print(team['team']['id'], team['team']['name'])
-
-# League ID 1 nedir kontrol et
-r2 = requests.get('https://v3.football.api-sports.io/leagues',
-                  headers=headers_api,
-                  params={'id': 1})
-print('League 1:', r2.json().get('response', [{}])[0].get('league', {}).get('name') if r2.json().get('response') else 'bulunamadi')
-
-# World Cup league ara
-r3 = requests.get('https://v3.football.api-sports.io/leagues',
-                  headers=headers_api,
-                  params={'name': 'World Cup', 'type': 'Cup'})
-print('World Cup ligler:')
-for l in r3.json().get('response', [])[:5]:
-    print(l['league']['id'], l['league']['name'], l['country']['name'])
+# 2026 Dünya Kupası maçları
+r2 = requests.get('https://api.football-data.org/v4/competitions/WC/matches')
+print('Maclar status:', r2.status_code)
+print('Maclar:', r2.text[:500])
