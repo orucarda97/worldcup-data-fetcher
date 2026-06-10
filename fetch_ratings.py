@@ -36,20 +36,24 @@ def get_league_teams(league_code):
     return teams
 
 def get_team_squad(team_id):
-    r = requests.get(
-        'https://api.football-data.org/v4/teams/' + str(team_id),
-        headers=headers_fd
-    )
-    if r.status_code == 429:
-        print('Rate limit! 70 saniye bekleniyor...')
-        time.sleep(70)
-        r = requests.get(
-            'https://api.football-data.org/v4/teams/' + str(team_id),
-            headers=headers_fd
-        )
-    if r.status_code != 200:
-        return []
-    return r.json().get('squad', [])
+    for attempt in range(3):
+        try:
+            r = requests.get(
+                'https://api.football-data.org/v4/teams/' + str(team_id),
+                headers=headers_fd,
+                timeout=30
+            )
+            if r.status_code == 429:
+                print('Rate limit! 70 saniye bekleniyor...')
+                time.sleep(70)
+                continue
+            if r.status_code != 200:
+                return []
+            return r.json().get('squad', [])
+        except Exception as e:
+            print('Baglanti hatasi, 10 sn bekleniyor... (' + str(attempt+1) + '/3)')
+            time.sleep(10)
+    return []
 
 def update_player_club(player_id, club_id, club_name, league_name):
     url = SUPABASE_URL + '/rest/v1/players?id=eq.' + str(player_id)
