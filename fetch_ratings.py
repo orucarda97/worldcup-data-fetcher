@@ -14,7 +14,7 @@ headers_sb = {
     'Prefer': 'resolution=merge-duplicates',
 }
 
-LEAGUES = ['PL', 'CL', 'FL1', 'BL1', 'SA', 'PD', 'PPL', 'DED', 'BSA', 'ELC']
+LEAGUES = ['BL1', 'SA', 'PD', 'PPL', 'DED', 'BSA', 'ELC', 'FL1']
 
 def get_wc_player_ids():
     url = SUPABASE_URL + '/rest/v1/players?select=id&limit=2000'
@@ -24,16 +24,27 @@ def get_wc_player_ids():
     return ids
 
 def get_league_teams(league_code):
-    r = requests.get(
-        'https://api.football-data.org/v4/competitions/' + league_code + '/teams',
-        headers=headers_fd
-    )
-    if r.status_code != 200:
-        print(league_code + ' hatasi: ' + str(r.status_code))
-        return []
-    teams = r.json().get('teams', [])
-    print(league_code + ': ' + str(len(teams)) + ' takim')
-    return teams
+    for attempt in range(3):
+        try:
+            r = requests.get(
+                'https://api.football-data.org/v4/competitions/' + league_code + '/teams',
+                headers=headers_fd,
+                timeout=30
+            )
+            if r.status_code == 429:
+                print(league_code + ' rate limit, 70 sn bekleniyor...')
+                time.sleep(70)
+                continue
+            if r.status_code != 200:
+                print(league_code + ' hatasi: ' + str(r.status_code))
+                return []
+            teams = r.json().get('teams', [])
+            print(league_code + ': ' + str(len(teams)) + ' takim')
+            return teams
+        except Exception:
+            print(league_code + ' baglanti hatasi, 10 sn bekleniyor...')
+            time.sleep(10)
+    return []
 
 def get_team_squad(team_id):
     for attempt in range(3):
