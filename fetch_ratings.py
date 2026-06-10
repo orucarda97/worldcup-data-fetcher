@@ -1,12 +1,11 @@
 import requests
 import os
+import re
 import time
 
-FOOTBALL_DATA_TOKEN = os.environ.get('FOOTBALL_DATA_TOKEN', '')
 SUPABASE_URL = os.environ.get('SUPABASE_URL', '').rstrip('/')
 SUPABASE_KEY = os.environ.get('SUPABASE_KEY', '')
 
-headers_fd = {'X-Auth-Token': FOOTBALL_DATA_TOKEN}
 headers_sb = {
     'apikey': SUPABASE_KEY,
     'Authorization': 'Bearer ' + SUPABASE_KEY,
@@ -14,105 +13,101 @@ headers_sb = {
     'Prefer': 'resolution=merge-duplicates',
 }
 
-LEAGUES = ['BL1', 'SA', 'PD', 'PPL', 'DED', 'BSA', 'ELC', 'FL1']
+def get_wikipedia_squads():
+    url = 'https://en.wikipedia.org/w/api.php'
+    params = {
+        'action': 'parse',
+        'page': '2026 FIFA World Cup squads',
+        'format': 'json',
+        'prop': 'wikitext',
+    }
+    r = requests.get(url, params=params, headers={'User-Agent': 'WorldCupApp/1.0'})
+    data = r.json()
+    return data.get('parse', {}).get('wikitext', {}).get('*', '')
 
-def get_wc_player_ids():
-    url = SUPABASE_URL + '/rest/v1/players?select=id&limit=2000'
-    r = requests.get(url, headers=headers_sb)
-    ids = set([p['id'] for p in r.json()])
-    print('WC oyuncu sayisi: ' + str(len(ids)))
-    return ids
+def clean_name(raw):
+    # [[Link|Gorunen]] -> Gorunen, [[Isim]] -> Isim
+    m = re.match(r'\[\[([^|\]]+)\|([^\]]+)\]\]', raw)
+    if m:
+        return m.group(2).strip()
+    m = re.match(r'\[\[([^\]]+)\]\]', raw)
+    if m:
+        return m.group(1).strip()
+    return raw.strip()
 
-def get_league_teams(league_code):
-    for attempt in range(3):
-        try:
-            r = requests.get(
-                'https://api.football-data.org/v4/competitions/' + league_code + '/teams',
-                headers=headers_fd,
-                timeout=30
-            )
-            if r.status_code == 429:
-                print(league_code + ' rate limit, 70 sn bekleniyor...')
-                time.sleep(70)
-                continue
-            if r.status_code != 200:
-                print(league_code + ' hatasi: ' + str(r.status_code))
-                return []
-            teams = r.json().get('teams', [])
-            print(league_code + ': ' + str(len(teams)) + ' takim')
-            return teams
-        except Exception:
-            print(league_code + ' baglanti hatasi, 10 sn bekleniyor...')
-            time.sleep(10)
-    return []
+def parse_squads(wikitext):
+    players = []
+    current_country = None
+    player_id = 1
 
-def get_team_squad(team_id):
-    for attempt in range(3):
-        try:
-            r = requests.get(
-                'https://api.football-data.org/v4/teams/' + str(team_id),
-                headers=headers_fd,
-                timeout=30
-            )
-            if r.status_code == 429:
-                print('Rate limit! 70 saniye bekleniyor...')
-                time.sleep(70)
-                continue
-            if r.status_code != 200:
-                return []
-            return r.json().get('squad', [])
-        except Exception as e:
-            print('Baglanti hatasi, 10 sn bekleniyor... (' + str(attempt+1) + '/3)')
-            time.sleep(10)
-    return []
+    lines = wikitext.split('\n')
+    for line in lines:
+        # Ulke basligi: ===Czech Republic=== gibi
+        heading = re.match(r'^===\s*([^=]+?)\s*===$', line)
+        if heading:
+            current_country = heading.group(1).strip()
+            continue
 
-def update_player_club(player_id, club_id, club_name, league_name):
-    url = SUPABASE_URL + '/rest/v1/players?id=eq.' + str(player_id)
-    patch_headers = dict(headers_sb)
-    patch_headers['Prefer'] = 'return=minimal'
-    for attempt in range(3):
-        try:
-            requests.patch(url, headers=patch_headers, json={
-                'clubid': club_id,
-                'clubname': club_name,
-                'leaguename': league_name,
-            }, timeout=30)
-            return
-        except Exception:
-            time.sleep(5)
+        # Oyuncu satiri
+        if '{{nat fs g player' in line or '{{nat fs player' in line:
+            name_m = re.search(r'\|name=([^|]+)', line)
+            club_m = re.search(r'\|club=([^|}]+)', line)
+            pos_m = re.search(r'\|pos=([^|]+)', line)
+
+            if name_m and club_m and current_country:
+                name = clean_name(name_m.group(1))
+                club = clean_name(club_m.group(1))
+                players.append({
+                    'id': player_id,
+                    'name': name,
+                    'clubid': abs(hash(club)) % 1000000,
+                    'clubname': club,
+                    'leagueid': 0,
+                    'leaguename': '',
+                    'country': current_country,
+                })
+                player_id += 1
+
+    return players
+
+def clear_old_data():
+    requests.delete(SUPABASE_URL + '/rest/v1/match_ratings?id=gte.0', headers=headers_sb)
+    requests.delete(SUPABASE_URL + '/rest/v1/players?id=gte.0', headers=headers_sb)
+    print('Eski veri temizlendi')
+
+def upsert_players(players_list):
+    url = SUPABASE_URL + '/rest/v1/players'
+    ok = 0
+    for i in range(0, len(players_list), 50):
+        batch = players_list[i:i+50]
+        r = requests.post(url, headers=headers_sb, json=batch)
+        if r.status_code in (200, 201):
+            ok += len(batch)
+        else:
+            print('Hata: ' + str(r.status_code) + ' - ' + r.text[:200])
+    print(str(ok) + ' oyuncu kaydedildi')
 
 def main():
-    print('=== Kulup Bilgisi Guncelleme Basladi ===')
+    print('=== Wikipedia Kadro Cekme Basladi ===')
 
-    wc_player_ids = get_wc_player_ids()
-    if not wc_player_ids:
+    wikitext = get_wikipedia_squads()
+    print('Sayfa alindi: ' + str(len(wikitext)) + ' karakter')
+
+    players = parse_squads(wikitext)
+    print(str(len(players)) + ' oyuncu parse edildi')
+
+    if not players:
         print('Oyuncu bulunamadi!')
         return
 
-    updated = 0
+    # Ulke sayisini kontrol et
+    countries = set([p['country'] for p in players])
+    print(str(len(countries)) + ' ulke bulundu')
 
-    for league_code in LEAGUES:
-        print('--- ' + league_code + ' taraniyor ---')
-        teams = get_league_teams(league_code)
-        time.sleep(1)
+    clear_old_data()
+    upsert_players(players)
 
-        for team in teams:
-            team_id = team['id']
-            team_name = team['name']
-            league_name = league_code
-            if team.get('runningCompetitions'):
-                league_name = team['runningCompetitions'][0].get('name', league_code)
-            squad = get_team_squad(team_id)
-            time.sleep(1)
-
-            for player in squad:
-                player_id = player.get('id')
-                if player_id in wc_player_ids:
-                    update_player_club(player_id, team_id, team_name, league_name)
-                    updated += 1
-                    print('Guncellendi: ' + str(player.get('name', '')) + ' -> ' + team_name)
-
-    print('=== Tamamlandi: ' + str(updated) + ' oyuncu guncellendi ===')
+    print('=== Tamamlandi ===')
 
 if __name__ == '__main__':
     main()
