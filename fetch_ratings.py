@@ -59,11 +59,16 @@ def update_player_club(player_id, club_id, club_name, league_name):
     url = SUPABASE_URL + '/rest/v1/players?id=eq.' + str(player_id)
     patch_headers = dict(headers_sb)
     patch_headers['Prefer'] = 'return=minimal'
-    requests.patch(url, headers=patch_headers, json={
-        'clubid': club_id,
-        'clubname': club_name,
-        'leaguename': league_name,
-    })
+    for attempt in range(3):
+        try:
+            requests.patch(url, headers=patch_headers, json={
+                'clubid': club_id,
+                'clubname': club_name,
+                'leaguename': league_name,
+            }, timeout=30)
+            return
+        except Exception:
+            time.sleep(5)
 
 def main():
     print('=== Kulup Bilgisi Guncelleme Basladi ===')
