@@ -1,15 +1,21 @@
 import requests
 import os
-import json
 
-token = os.environ.get('FOOTBALL_DATA_TOKEN', '')
-headers = {'X-Auth-Token': token}
+API_KEY = os.environ.get('WORLDCUP_SECRET', '')
+headers_api = {
+    'x-rapidapi-host': 'v3.football.api-sports.io',
+    'x-rapidapi-key': API_KEY,
+}
 
-# Bir maçın kadrosunu çek - kulüp bilgisi var mı?
-r = requests.get('https://api.football-data.org/v4/competitions/PL/teams', headers=headers)
-print('Status:', r.status_code)
-teams = r.json().get('teams', [])
-print('Takim sayisi:', len(teams))
-if teams:
-    # İlk takımın kadrosunu göster
-    print(json.dumps(teams[0], indent=2, ensure_ascii=False)[:500])
+r = requests.get('https://v3.football.api-sports.io/players',
+                 headers=headers_api,
+                 params={'league': 1, 'season': 2026, 'page': 1})
+data = r.json()
+print('Sonuc:', data.get('results'))
+print('Toplam sayfa:', data.get('paging', {}).get('total'))
+
+for p in data.get('response', [])[:5]:
+    player = p['player']
+    stats = p.get('statistics', [{}])[0]
+    team = stats.get('team', {})
+    print(player['name'], '->', team.get('name'))
