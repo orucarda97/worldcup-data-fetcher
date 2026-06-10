@@ -1,21 +1,16 @@
 import requests
-import os
 
-API_KEY = os.environ.get('WORLDCUP_SECRET', '')
-headers_api = {
-    'x-rapidapi-host': 'v3.football.api-sports.io',
-    'x-rapidapi-key': API_KEY,
+# Wikipedia'dan Dünya Kupası kadroları
+url = 'https://en.wikipedia.org/w/api.php'
+params = {
+    'action': 'parse',
+    'page': '2026 FIFA World Cup squads',
+    'format': 'json',
+    'prop': 'wikitext',
 }
 
-r = requests.get('https://v3.football.api-sports.io/players',
-                 headers=headers_api,
-                 params={'league': 1, 'season': 2026, 'page': 1})
+r = requests.get(url, params=params, headers={'User-Agent': 'WorldCupApp/1.0'})
 data = r.json()
-print('Sonuc:', data.get('results'))
-print('Toplam sayfa:', data.get('paging', {}).get('total'))
-
-for p in data.get('response', [])[:5]:
-    player = p['player']
-    stats = p.get('statistics', [{}])[0]
-    team = stats.get('team', {})
-    print(player['name'], '->', team.get('name'))
+wikitext = data.get('parse', {}).get('wikitext', {}).get('*', '')
+print('Sayfa uzunlugu:', len(wikitext))
+print('Ornek:', wikitext[5000:6000])
